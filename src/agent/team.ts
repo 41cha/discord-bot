@@ -111,53 +111,72 @@ export function loadTeam(filePath: string = DEFAULT_TEAM_PATH): TeamMember[] {
   return validated.data;
 }
 
+export function findBestNameMatch<T>(
+  query: string | null | undefined,
+  candidates: readonly T[],
+  getNames: (candidate: T) => readonly string[],
+): T | undefined {
+  if (!query) {
+    return undefined;
+  }
+
+  const rawQuery = normalizeRaw(query);
+  if (!rawQuery) {
+    return undefined;
+  }
+
+  const exactMatch = candidates.find((candidate) =>
+    getNames(candidate).some((n) => normalizeRaw(n) === rawQuery),
+  );
+  if (exactMatch) {
+    return exactMatch;
+  }
+
+  const normalizedQuery = normalizeForComparison(rawQuery);
+  if (!normalizedQuery) {
+    return undefined;
+  }
+
+  const translitMatch = candidates.find((candidate) =>
+    getNames(candidate).some((n) => normalizeForComparison(n) === normalizedQuery),
+  );
+  if (translitMatch) {
+    return translitMatch;
+  }
+
+  if (normalizedQuery.length >= MIN_PREFIX_LENGTH) {
+    const prefixMatches = candidates.filter((candidate) =>
+      getNames(candidate).some((n) => {
+        const normalizedCandidate = normalizeForComparison(n);
+        const firstToken = normalizedCandidate.split(' ')[0] ?? '';
+        return (
+          normalizedCandidate.startsWith(normalizedQuery) ||
+          firstToken === normalizedQuery ||
+          (firstToken.length >= MIN_PREFIX_LENGTH && normalizedQuery.startsWith(firstToken))
+        );
+      }),
+    );
+
+    if (prefixMatches.length === 1) {
+      return prefixMatches[0];
+    }
+  }
+
+  return undefined;
+}
+
 export function resolveAssignee(
   name: string | null | undefined,
   team?: readonly TeamMember[],
 ): ResolvedAssignee {
-  if (!name) {
-    return {};
-  }
-
-  const rawQuery = normalizeRaw(name);
-  if (!rawQuery) {
+  if (!name || !normalizeRaw(name)) {
     return {};
   }
 
   const members = team ?? loadTeam();
-
-  // 1. Точний збіг без урахування регістру
-  const exactMatch = members.find((member) => normalizeRaw(member.name) === rawQuery);
-  if (exactMatch) {
-    return toResolvedAssignee(exactMatch);
-  }
-
-  // 2. Збіг після нормалізації й транслітерації (напр. Макс / макс / Max)
-  const normalizedQuery = normalizeForComparison(rawQuery);
-  if (normalizedQuery) {
-    const translitMatch = members.find(
-      (member) => normalizeForComparison(member.name) === normalizedQuery,
-    );
-    if (translitMatch) {
-      return toResolvedAssignee(translitMatch);
-    }
-
-    // 3. Однозначний збіг за префіксом або першим словом (напр. Max -> Максим)
-    if (normalizedQuery.length >= MIN_PREFIX_LENGTH) {
-      const prefixMatches = members.filter((member) => {
-        const normalizedMember = normalizeForComparison(member.name);
-        const firstToken = normalizedMember.split(' ')[0] ?? '';
-        return (
-          normalizedMember.startsWith(normalizedQuery) ||
-          firstToken === normalizedQuery ||
-          (firstToken.length >= MIN_PREFIX_LENGTH && normalizedQuery.startsWith(firstToken))
-        );
-      });
-
-      if (prefixMatches.length === 1 && prefixMatches[0]) {
-        return toResolvedAssignee(prefixMatches[0]);
-      }
-    }
+  const matched = findBestNameMatch(name, members, (member) => [member.name]);
+  if (matched) {
+    return toResolvedAssignee(matched);
   }
 
   console.warn('[team] Не вдалося знайти відповідність у таблиці команди.');
@@ -175,4 +194,19 @@ export function findTeamMemberByDiscordId(
 
   const members = team ?? loadTeam();
   return members.find((member) => member.discordId === cleanId && member.discordId.length > 0);
+}
+
+export function findTeamMemberByTrelloId(
+  trelloMemberId: string,
+  team?: readonly TeamMember[],
+): TeamMember | undefined {
+  const cleanId = trelloMemberId.trim();
+  if (!cleanId) {
+    return undefined;
+  }
+
+  const members = team ?? loadTeam();
+  return members.find(
+    (member) => member.trelloMemberId === cleanId && member.trelloMemberId.length > 0,
+  );
 }

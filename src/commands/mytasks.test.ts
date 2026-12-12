@@ -53,8 +53,10 @@ describe('/mytasks command', () => {
         url: 'https://trello.com/c/c1',
         shortUrl: 'https://trello.com/c/c1',
         due: '2026-12-15T12:00:00.000Z',
+        dueComplete: false,
         closed: false,
         idMembers: ['trello_olena'],
+        idList: 'list_123',
       },
       {
         id: 'c2',
@@ -62,8 +64,10 @@ describe('/mytasks command', () => {
         url: 'https://trello.com/c/c2',
         shortUrl: 'https://trello.com/c/c2',
         due: null,
+        dueComplete: false,
         closed: false,
         idMembers: ['trello_max'],
+        idList: 'list_123',
       },
     ]);
 

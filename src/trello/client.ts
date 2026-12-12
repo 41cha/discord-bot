@@ -38,8 +38,14 @@ const trelloCardSchema = z.object({
   url: z.string(),
   shortUrl: z.string(),
   due: z.string().nullable(),
+  dueComplete: z.boolean().optional().default(false),
   closed: z.boolean(),
   idMembers: z.array(z.string()),
+  idList: z.string().optional().default(''),
+});
+
+const trelloListBoardSchema = z.object({
+  idBoard: z.string(),
 });
 
 export type TrelloBoard = z.infer<typeof trelloBoardSchema>;
@@ -120,7 +126,7 @@ function buildTrelloUrl(path: string, query?: Record<string, string>): URL {
 
 async function trelloRequest<T>(
   path: string,
-  schema: z.ZodType<T>,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   options?: {
     method?: 'GET' | 'POST';
     query?: Record<string, string>;
@@ -251,10 +257,48 @@ export async function getOpenListCards(listId: string): Promise<TrelloCard[]> {
     z.array(trelloCardSchema),
     {
       query: {
-        fields: 'id,name,url,shortUrl,due,closed,idMembers',
+        fields: 'id,name,url,shortUrl,due,dueComplete,closed,idMembers,idList',
       },
     },
   );
 
   return cards.filter((card) => !card.closed);
+}
+
+export async function getOpenBoardCards(boardId: string): Promise<TrelloCard[]> {
+  const cleanBoardId = boardId.trim();
+  if (!cleanBoardId) {
+    throw new Error('boardId не може бути порожнім');
+  }
+
+  const cards = await trelloRequest(
+    `/boards/${encodeURIComponent(cleanBoardId)}/cards/open`,
+    z.array(trelloCardSchema),
+    {
+      query: {
+        fields: 'id,name,url,shortUrl,due,dueComplete,closed,idMembers,idList',
+      },
+    },
+  );
+
+  return cards.filter((card) => !card.closed);
+}
+
+export async function getListBoardId(listId: string): Promise<string> {
+  const cleanListId = listId.trim();
+  if (!cleanListId) {
+    throw new Error('listId не може бути порожнім');
+  }
+
+  const data = await trelloRequest(
+    `/lists/${encodeURIComponent(cleanListId)}`,
+    trelloListBoardSchema,
+    {
+      query: {
+        fields: 'idBoard',
+      },
+    },
+  );
+
+  return data.idBoard;
 }

@@ -1,5 +1,11 @@
 import path from 'node:path';
-import { AttachmentBuilder, EmbedBuilder, type Client, type SendableChannels } from 'discord.js';
+import {
+  AttachmentBuilder,
+  EmbedBuilder,
+  type Client,
+  type Guild,
+  type SendableChannels,
+} from 'discord.js';
 import { runAgent } from '../agent/runAgent.js';
 import { analyzeMeetingAudio, formatFollowUpText } from './ai/meetingAnalyzer.js';
 import { buildConcatenatedMeetingWav, cleanupFiles } from './audio/audioUtils.js';
@@ -23,6 +29,7 @@ export async function finalizeMeetingRecording(
   session: ActiveRecordingSession,
   channel: SendableChannels,
   guildName: string,
+  guild?: Guild,
 ): Promise<FinalizeMeetingResult> {
   removeActiveSession(session.guildId);
 
@@ -96,6 +103,7 @@ export async function finalizeMeetingRecording(
     const followUpText = formatFollowUpText(followUp);
     const participantNames = stopResult.participants.map((p) => p.displayName);
     const agentResult = await runAgent(followUpText, participantNames, channel, {
+      guild,
       confirm: {
         initiatorUserId: session.startedByUserId,
       },

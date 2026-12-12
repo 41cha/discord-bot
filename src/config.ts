@@ -21,13 +21,15 @@ const envSchema = z.object({
   TRELLO_TOKEN: requiredEnvString('TRELLO_TOKEN'),
   TRELLO_LIST_ID: requiredEnvString('TRELLO_LIST_ID'),
 
-  GEMINI_MODEL: z.string().trim().min(1).default('gemini-2.5-flash'),
+  GEMINI_MODEL: z.string().trim().min(1).default('gemini-3.5-flash-lite'),
   RECORDINGS_DIR: z.string().trim().min(1).default('./recordings'),
   DATA_DIR: z.string().trim().min(1).default('./data'),
   MAX_MEETING_MINUTES: z.coerce.number().int().positive().default(60),
   GEMINI_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
   DEFAULT_LANGUAGE: z.enum(['auto', 'uk', 'en']).default('uk'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  NOTIFY_CHANNEL_ID: z.string().trim().optional().default(''),
+  TRELLO_DONE_LIST_ID: z.string().trim().optional().default(''),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

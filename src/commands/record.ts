@@ -67,6 +67,7 @@ export const recordCommand: SlashCommand = {
             active,
             textChannel,
             guild.name,
+            guild,
           ).catch((err: unknown) => {
             const msg = err instanceof Error ? err.message : String(err);
             console.error(`[record] Помилка фіналізації при розриві: ${msg}`);
@@ -86,7 +87,7 @@ export const recordCommand: SlashCommand = {
         textChannel
           .send(`⏱️ Досягнуто ліміт тривалості запису (${config.MAX_MEETING_MINUTES} хв) — автоматично зупиняю запис...`)
           .catch(() => undefined);
-        finalizeMeetingRecording(interaction.client, current, textChannel, guild.name).catch(
+        finalizeMeetingRecording(interaction.client, current, textChannel, guild.name, guild).catch(
           (err: unknown) => {
             const msg = err instanceof Error ? err.message : String(err);
             console.error(`[record] Помилка автозупинки: ${msg}`);

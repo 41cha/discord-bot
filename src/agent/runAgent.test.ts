@@ -14,13 +14,21 @@ vi.mock('./extractTasks.js', () => ({
 }));
 
 const resolveAssigneeMock = vi.fn();
-vi.mock('./team.js', () => ({
-  resolveAssignee: resolveAssigneeMock,
-}));
+vi.mock('./team.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./team.js')>();
+  return {
+    ...actual,
+    resolveAssignee: resolveAssigneeMock,
+  };
+});
 
 const createCardMock = vi.fn();
+const getListBoardIdMock = vi.fn();
+const getBoardMembersMock = vi.fn();
 vi.mock('../trello/client.js', () => ({
   createCard: createCardMock,
+  getListBoardId: getListBoardIdMock,
+  getBoardMembers: getBoardMembersMock,
 }));
 
 const { runAgent, formatHumanDate } = await import('./runAgent.js');
@@ -306,5 +314,68 @@ describe('runAgent', () => {
     const disabledComponents = editedOnTimeout[0]?.components?.[0]?.toJSON().components ?? [];
     expect(disabledComponents.every((btn) => btn.disabled === true)).toBe(true);
     expect(createCardMock).not.toHaveBeenCalled();
+  });
+
+  it('автоматично підтягує discordId через Discord API та trelloMemberId через Trello API за іменем', async () => {
+    extractTasksMock.mockResolvedValue([
+      {
+        title: 'Оновити бота',
+        assignee: 'Володимир',
+        due: '2026-12-18',
+        description: 'Тест автопошуку ID',
+      },
+    ]);
+
+    resolveAssigneeMock.mockReturnValue({});
+    getListBoardIdMock.mockResolvedValue('board_1');
+    getBoardMembersMock.mockResolvedValue([
+      {
+        id: 'trello_volodymyr_99',
+        fullName: 'Володимир Дзіміна',
+        username: 'user43881173',
+      },
+    ]);
+    createCardMock.mockResolvedValue({
+      id: 'card_auto_1',
+      url: 'https://trello.com/c/auto1',
+      shortUrl: 'https://trello.com/c/auto1',
+    });
+
+    const mockGuild = {
+      members: {
+        fetch: vi.fn().mockResolvedValue(
+          new Map([
+            [
+              'discord_volodymyr_88',
+              {
+                id: 'discord_volodymyr_88',
+                displayName: 'Володимир',
+                user: { bot: false, globalName: 'Volodymyr', username: 'vova' },
+              },
+            ],
+          ]),
+        ),
+      },
+    };
+
+    const sentPayloads: Array<{ embeds: EmbedBuilder[] }> = [];
+    const mockChannel = {
+      send: vi.fn(async (payload: { embeds: EmbedBuilder[] }) => {
+        sentPayloads.push(payload);
+      }),
+    };
+
+    const result = await runAgent('Текст', ['Володимир'], mockChannel, {
+      guild: mockGuild as never,
+    });
+
+    expect(result.createdCount).toBe(1);
+    expect(createCardMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        memberIds: ['trello_volodymyr_99'],
+      }),
+    );
+    const embedJson = sentPayloads[0]?.embeds[0]?.toJSON();
+    expect(embedJson?.description).toContain('<@discord_volodymyr_88>');
   });
 });

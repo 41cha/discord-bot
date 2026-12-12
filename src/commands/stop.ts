@@ -46,6 +46,7 @@ export const stopCommand: SlashCommand = {
       session,
       interaction.channel,
       interaction.guild.name,
+      interaction.guild,
     );
 
     if (!result.hasSpeech) {

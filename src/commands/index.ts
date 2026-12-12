@@ -8,6 +8,7 @@ import { pingCommand } from './ping.js';
 import { recordCommand } from './record.js';
 import { stopCommand } from './stop.js';
 import { tasksFromFileCommand } from './tasksFromFile.js';
+import { trelloDigestCommand } from './trelloDigest.js';
 
 export interface SlashCommand {
   data: {
@@ -24,6 +25,7 @@ export const commands: readonly SlashCommand[] = [
   stopCommand,
   tasksFromFileCommand,
   mytasksCommand,
+  trelloDigestCommand,
 ];
 
 export const commandsByName: ReadonlyMap<string, SlashCommand> = new Map(

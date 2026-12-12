@@ -4,6 +4,7 @@ import { commandsByName } from './commands/index.js';
 import { leaveVoice } from './services/audio/voiceManager.js';
 import { finalizeMeetingRecording } from './services/meetingPipeline.js';
 import { getActiveSession } from './services/storage/sessionStore.js';
+import { startDailyTrelloScheduler } from './services/trello/trelloWatcher.js';
 
 const EMPTY_CHANNEL_STOP_DELAY_MS = 30_000;
 const emptyChannelTimers = new Map<string, NodeJS.Timeout>();
@@ -20,6 +21,7 @@ client.once(Events.ClientReady, (readyClient) => {
   console.log(
     `[bot] Залогінено як ${readyClient.user.tag} (модель: ${config.GEMINI_MODEL}, мова: ${config.DEFAULT_LANGUAGE})`,
   );
+  startDailyTrelloScheduler(readyClient);
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
@@ -86,7 +88,7 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => {
       await channel
         .send('👋 Усі учасники вийшли з голосового каналу — автоматично завершую запис...')
         .catch(() => undefined);
-      await finalizeMeetingRecording(client, active, channel, guild.name).catch((err: unknown) => {
+      await finalizeMeetingRecording(client, active, channel, guild.name, guild).catch((err: unknown) => {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`[voice] Помилка автофіналізації: ${msg}`);
       });

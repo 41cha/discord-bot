@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI, SchemaType, type ResponseSchema } from '@google/generative-ai';
 import { z } from 'zod';
 import { config } from '../config.js';
+import { findBestNameMatch } from './team.js';
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -156,11 +157,22 @@ function parseAndValidateTasks(
     return { ok: false, reason: `Відповідь не пройшла Zod-валідацію: ${issues}` };
   }
 
-  const normalizedTasks = zodResult.data.tasks.map((task) => ({
-    ...task,
-    assignee:
-      task.assignee !== null && allowedParticipants.has(task.assignee) ? task.assignee : null,
-  }));
+  const participantsArray = Array.from(allowedParticipants);
+  const normalizedTasks = zodResult.data.tasks.map((task) => {
+    let matchedAssignee: string | null = null;
+    if (task.assignee !== null) {
+      if (allowedParticipants.has(task.assignee)) {
+        matchedAssignee = task.assignee;
+      } else {
+        matchedAssignee =
+          findBestNameMatch(task.assignee, participantsArray, (p) => [p]) ?? null;
+      }
+    }
+    return {
+      ...task,
+      assignee: matchedAssignee,
+    };
+  });
 
   return { ok: true, tasks: normalizedTasks };
 }

@@ -58,8 +58,25 @@ export const tasksFromFileCommand: SlashCommand = {
       return;
     }
 
-    const participants = loadTeam().map((member) => member.name);
-    const result = await runAgent(followUpText, participants, channel);
+    let participants: string[] = [];
+    try {
+      participants = loadTeam().map((member) => member.name);
+    } catch {
+      participants = [];
+    }
+
+    if (participants.length === 0 && interaction.guild) {
+      const members = await interaction.guild.members.fetch().catch(() => null);
+      if (members) {
+        participants = Array.from(members.values())
+          .filter((m) => !m.user.bot)
+          .map((m) => m.displayName);
+      }
+    }
+
+    const result = await runAgent(followUpText, participants, channel, {
+      guild: interaction.guild ?? undefined,
+    });
 
     await interaction.editReply(
       `Готово (\`fixtures/${fileName}\`): знайдено задач — ${result.tasksCount}, створено карток у Trello — ${result.createdCount}, помилок — ${result.failedCount}.`,

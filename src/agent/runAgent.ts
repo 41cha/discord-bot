@@ -7,15 +7,23 @@ import {
   MessageFlags,
   type ButtonInteraction,
   type Client,
+  type Guild,
+  type GuildMember,
 } from 'discord.js';
 import { config } from '../config.js';
 import {
   buildCreatedCardDmFallbackEmbed,
   dispatchCreatedCardDms,
 } from '../services/notifications/dmDispatcher.js';
-import { createCard, type CreatedTrelloCard } from '../trello/client.js';
+import {
+  createCard,
+  getBoardMembers,
+  getListBoardId,
+  type CreatedTrelloCard,
+  type TrelloMember,
+} from '../trello/client.js';
 import { extractTasks, type Task } from './extractTasks.js';
-import { resolveAssignee, type ResolvedAssignee } from './team.js';
+import { findBestNameMatch, resolveAssignee, type ResolvedAssignee } from './team.js';
 
 const KNESS_ENERGY_GREEN = 0x00a859;
 const KNESS_SOLAR_AMBER = 0xf59e0b;
@@ -33,6 +41,7 @@ export interface AgentTargetChannel {
 }
 
 export interface RunAgentOptions {
+  guild?: Guild;
   confirm?: {
     initiatorUserId: string;
     timeoutMs?: number;
@@ -270,6 +279,83 @@ async function notifyAssigneesWithCardLinks(
   }
 }
 
+async function resolveDraftItems(
+  tasks: readonly Task[],
+  guild?: Guild,
+): Promise<DraftTaskItem[]> {
+  const initialItems: DraftTaskItem[] = tasks.map((task) => {
+    let resolved: ResolvedAssignee = {};
+    if (task.assignee) {
+      try {
+        resolved = resolveAssignee(task.assignee);
+      } catch {
+        resolved = {};
+      }
+    }
+    return { task, resolved };
+  });
+
+  const needsDiscordLookup = Boolean(
+    guild && initialItems.some((item) => item.task.assignee && !item.resolved.discordId),
+  );
+  const needsTrelloLookup = initialItems.some(
+    (item) => item.task.assignee && !item.resolved.trelloMemberId,
+  );
+
+  let guildMembers: GuildMember[] = [];
+  if (needsDiscordLookup && guild) {
+    try {
+      const fetched = await guild.members.fetch();
+      guildMembers = Array.from(fetched.values()).filter((m) => !m.user.bot);
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.warn(`[agent] Не вдалося завантажити учасників Discord API: ${msg}`);
+    }
+  }
+
+  let trelloMembers: TrelloMember[] = [];
+  if (needsTrelloLookup) {
+    try {
+      const boardId = await getListBoardId(config.TRELLO_LIST_ID);
+      trelloMembers = await getBoardMembers(boardId);
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.warn(`[agent] Не вдалося завантажити учасників дошки Trello: ${msg}`);
+    }
+  }
+
+  return initialItems.map((item) => {
+    if (!item.task.assignee) {
+      return item;
+    }
+
+    const nextResolved: ResolvedAssignee = { ...item.resolved };
+
+    if (!nextResolved.discordId && guildMembers.length > 0) {
+      const matchedGuildMember = findBestNameMatch(item.task.assignee, guildMembers, (member) => [
+        member.displayName,
+        member.user.globalName ?? '',
+        member.user.username,
+      ]);
+      if (matchedGuildMember) {
+        nextResolved.discordId = matchedGuildMember.id;
+      }
+    }
+
+    if (!nextResolved.trelloMemberId && trelloMembers.length > 0) {
+      const matchedTrelloMember = findBestNameMatch(item.task.assignee, trelloMembers, (member) => [
+        member.fullName,
+        member.username,
+      ]);
+      if (matchedTrelloMember) {
+        nextResolved.trelloMemberId = matchedTrelloMember.id;
+      }
+    }
+
+    return { task: item.task, resolved: nextResolved };
+  });
+}
+
 export async function runAgent(
   followUpText: string,
   participants: string[],
@@ -277,10 +363,7 @@ export async function runAgent(
   options?: RunAgentOptions,
 ): Promise<RunAgentResult> {
   const tasks = await extractTasks(followUpText, participants, new Date());
-  const draftItems: DraftTaskItem[] = tasks.map((task) => ({
-    task,
-    resolved: task.assignee ? resolveAssignee(task.assignee) : {},
-  }));
+  const draftItems = await resolveDraftItems(tasks, options?.guild);
 
   if (!options?.confirm || draftItems.length === 0) {
     const { createdCount, failedCount, items } = await createTrelloCardsForDraft(draftItems);
