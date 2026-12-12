@@ -175,17 +175,30 @@ export async function analyzeMeetingAudio(
 
     if (stat.size > INLINE_AUDIO_MAX_BYTES) {
       fileManager = new GoogleAIFileManager(config.GEMINI_API_KEY);
-      const uploaded = await fileManager.uploadFile(wavPath, {
-        mimeType: 'audio/wav',
-        displayName: path.basename(wavPath),
-      });
-      uploadedFileName = uploaded.file.name;
-      audioPart = {
-        fileData: {
-          mimeType: uploaded.file.mimeType,
-          fileUri: uploaded.file.uri,
-        },
-      };
+      try {
+        const uploaded = await Promise.race([
+          fileManager.uploadFile(wavPath, {
+            mimeType: 'audio/wav',
+            displayName: path.basename(wavPath),
+          }),
+          new Promise<never>((_, reject) => {
+            setTimeout(
+              () => reject(new Error('Таймаут завантаження аудіо в Gemini File API')),
+              config.GEMINI_TIMEOUT_MS,
+            );
+          }),
+        ]);
+        uploadedFileName = uploaded.file.name;
+        audioPart = {
+          fileData: {
+            mimeType: uploaded.file.mimeType,
+            fileUri: uploaded.file.uri,
+          },
+        };
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : String(error);
+        throw new Error(`Помилка завантаження аудіо в Gemini File API: ${sanitizeError(msg)}`);
+      }
     } else {
       const audioBytes = await fs.readFile(wavPath);
       audioPart = {
