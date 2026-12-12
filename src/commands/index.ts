@@ -2,6 +2,7 @@ import type {
   ChatInputCommandInteraction,
   RESTPostAPIChatInputApplicationCommandsJSONBody,
 } from 'discord.js';
+import { configCommand } from './config.js';
 import { joinCommand } from './join.js';
 import { mytasksCommand } from './mytasks.js';
 import { pingCommand } from './ping.js';
@@ -26,6 +27,7 @@ export const commands: readonly SlashCommand[] = [
   tasksFromFileCommand,
   mytasksCommand,
   trelloDigestCommand,
+  configCommand,
 ];
 
 export const commandsByName: ReadonlyMap<string, SlashCommand> = new Map(

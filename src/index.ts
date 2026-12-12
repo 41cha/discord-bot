@@ -1,5 +1,6 @@
 import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import { config } from './config.js';
+import { CONFIG_MODAL_IDS, handleConfigModalSubmit } from './commands/config.js';
 import { commandsByName } from './commands/index.js';
 import { leaveVoice } from './services/audio/voiceManager.js';
 import { finalizeMeetingRecording } from './services/meetingPipeline.js';
@@ -25,6 +26,24 @@ client.once(Events.ClientReady, (readyClient) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
+  if (interaction.isModalSubmit()) {
+    if (CONFIG_MODAL_IDS.has(interaction.customId)) {
+      try {
+        await handleConfigModalSubmit(interaction);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : 'Невідома помилка';
+        console.error(`[bot] Помилка обробки модалки конфігурації: ${message}`);
+        const replyContent = 'Не вдалося оновити конфігурацію.';
+        if (interaction.replied || interaction.deferred) {
+          await interaction.followUp({ content: replyContent, flags: MessageFlags.Ephemeral });
+        } else {
+          await interaction.reply({ content: replyContent, flags: MessageFlags.Ephemeral });
+        }
+      }
+    }
+    return;
+  }
+
   if (!interaction.isChatInputCommand()) {
     return;
   }
