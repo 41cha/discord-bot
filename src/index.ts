@@ -1,9 +1,19 @@
 import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import { config } from './config.js';
 import { commandsByName } from './commands/index.js';
+import { leaveVoice } from './services/audio/voiceManager.js';
+import { finalizeMeetingRecording } from './services/meetingPipeline.js';
+import { getActiveSession } from './services/storage/sessionStore.js';
+
+const EMPTY_CHANNEL_STOP_DELAY_MS = 30_000;
+const emptyChannelTimers = new Map<string, NodeJS.Timeout>();
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds],
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildVoiceStates,
+    GatewayIntentBits.GuildMembers,
+  ],
 });
 
 client.once(Events.ClientReady, (readyClient) => {
@@ -36,6 +46,55 @@ client.on(Events.InteractionCreate, async (interaction) => {
       await interaction.reply({ content: replyContent, flags: MessageFlags.Ephemeral });
     }
   }
+});
+
+client.on(Events.VoiceStateUpdate, (oldState, newState) => {
+  const guild = newState.guild ?? oldState.guild;
+  const session = getActiveSession(guild.id);
+  if (!session) {
+    return;
+  }
+
+  const voiceChannel = guild.channels.cache.get(session.voiceChannelId);
+  if (!voiceChannel || !voiceChannel.isVoiceBased()) {
+    return;
+  }
+
+  const humanCount = voiceChannel.members.filter((m) => !m.user.bot).size;
+  if (humanCount > 0) {
+    const existingTimer = emptyChannelTimers.get(guild.id);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      emptyChannelTimers.delete(guild.id);
+    }
+    return;
+  }
+
+  if (emptyChannelTimers.has(guild.id)) {
+    return;
+  }
+
+  const timer = setTimeout(async () => {
+    emptyChannelTimers.delete(guild.id);
+    const active = getActiveSession(guild.id);
+    if (!active || active.meetingId !== session.meetingId) {
+      return;
+    }
+
+    const channel = guild.channels.cache.get(active.textChannelId);
+    if (channel && channel.isSendable()) {
+      await channel
+        .send('👋 Усі учасники вийшли з голосового каналу — автоматично завершую запис...')
+        .catch(() => undefined);
+      await finalizeMeetingRecording(client, active, channel, guild.name).catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`[voice] Помилка автофіналізації: ${msg}`);
+      });
+    }
+    leaveVoice(guild.id);
+  }, EMPTY_CHANNEL_STOP_DELAY_MS);
+
+  emptyChannelTimers.set(guild.id, timer);
 });
 
 function setupGracefulShutdown(): void {

@@ -2,7 +2,11 @@ import type {
   ChatInputCommandInteraction,
   RESTPostAPIChatInputApplicationCommandsJSONBody,
 } from 'discord.js';
+import { joinCommand } from './join.js';
 import { pingCommand } from './ping.js';
+import { recordCommand } from './record.js';
+import { stopCommand } from './stop.js';
+import { tasksFromFileCommand } from './tasksFromFile.js';
 
 export interface SlashCommand {
   data: {
@@ -12,7 +16,13 @@ export interface SlashCommand {
   execute: (interaction: ChatInputCommandInteraction) => Promise<void>;
 }
 
-export const commands: readonly SlashCommand[] = [pingCommand];
+export const commands: readonly SlashCommand[] = [
+  pingCommand,
+  joinCommand,
+  recordCommand,
+  stopCommand,
+  tasksFromFileCommand,
+];
 
 export const commandsByName: ReadonlyMap<string, SlashCommand> = new Map(
   commands.map((command) => [command.data.name, command]),

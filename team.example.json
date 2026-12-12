@@ -1,0 +1,17 @@
+[
+  {
+    "name": "Олена",
+    "discordId": "000000000000000001",
+    "trelloMemberId": "your_trello_member_id_1"
+  },
+  {
+    "name": "Максим",
+    "discordId": "000000000000000002",
+    "trelloMemberId": "your_trello_member_id_2"
+  },
+  {
+    "name": "Андрій",
+    "discordId": "000000000000000003",
+    "trelloMemberId": "your_trello_member_id_3"
+  }
+]
