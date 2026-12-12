@@ -3,6 +3,7 @@ import type {
   RESTPostAPIChatInputApplicationCommandsJSONBody,
 } from 'discord.js';
 import { joinCommand } from './join.js';
+import { mytasksCommand } from './mytasks.js';
 import { pingCommand } from './ping.js';
 import { recordCommand } from './record.js';
 import { stopCommand } from './stop.js';
@@ -22,6 +23,7 @@ export const commands: readonly SlashCommand[] = [
   recordCommand,
   stopCommand,
   tasksFromFileCommand,
+  mytasksCommand,
 ];
 
 export const commandsByName: ReadonlyMap<string, SlashCommand> = new Map(

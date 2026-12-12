@@ -32,10 +32,21 @@ const createdTrelloCardSchema = z.object({
   shortUrl: z.string(),
 });
 
+const trelloCardSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  shortUrl: z.string(),
+  due: z.string().nullable(),
+  closed: z.boolean(),
+  idMembers: z.array(z.string()),
+});
+
 export type TrelloBoard = z.infer<typeof trelloBoardSchema>;
 export type TrelloList = z.infer<typeof trelloListSchema>;
 export type TrelloMember = z.infer<typeof trelloMemberSchema>;
 export type CreatedTrelloCard = z.infer<typeof createdTrelloCardSchema>;
+export type TrelloCard = z.infer<typeof trelloCardSchema>;
 
 export interface CreateCardInput {
   listId: string;
@@ -227,4 +238,23 @@ export async function createCard(input: CreateCardInput): Promise<CreatedTrelloC
     method: 'POST',
     body: payload,
   });
+}
+
+export async function getOpenListCards(listId: string): Promise<TrelloCard[]> {
+  const cleanListId = listId.trim();
+  if (!cleanListId) {
+    throw new Error('listId не може бути порожнім');
+  }
+
+  const cards = await trelloRequest(
+    `/lists/${encodeURIComponent(cleanListId)}/cards`,
+    z.array(trelloCardSchema),
+    {
+      query: {
+        fields: 'id,name,url,shortUrl,due,closed,idMembers',
+      },
+    },
+  );
+
+  return cards.filter((card) => !card.closed);
 }

@@ -163,3 +163,16 @@ export function resolveAssignee(
   console.warn('[team] Не вдалося знайти відповідність у таблиці команди.');
   return {};
 }
+
+export function findTeamMemberByDiscordId(
+  discordId: string,
+  team?: readonly TeamMember[],
+): TeamMember | undefined {
+  const cleanId = discordId.trim();
+  if (!cleanId) {
+    return undefined;
+  }
+
+  const members = team ?? loadTeam();
+  return members.find((member) => member.discordId === cleanId && member.discordId.length > 0);
+}

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadTeam, resolveAssignee, type TeamMember } from './team.js';
+import { findTeamMemberByDiscordId, loadTeam, resolveAssignee, type TeamMember } from './team.js';
 
 const SAMPLE_TEAM: readonly TeamMember[] = [
   {
@@ -77,5 +77,12 @@ describe('team resolution', () => {
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it('знаходить учасника за discordId через findTeamMemberByDiscordId()', () => {
+    expect(findTeamMemberByDiscordId('222222222222222222', SAMPLE_TEAM)?.trelloMemberId).toBe(
+      'trello_maksym_2',
+    );
+    expect(findTeamMemberByDiscordId('999999999999999999', SAMPLE_TEAM)).toBeUndefined();
   });
 });
