@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { EmbedBuilder, type Client, type SendableChannels } from 'discord.js';
+import { AttachmentBuilder, EmbedBuilder, type Client, type SendableChannels } from 'discord.js';
 import { runAgent } from '../agent/runAgent.js';
 import { analyzeMeetingAudio, formatFollowUpText } from './ai/meetingAnalyzer.js';
 import { buildConcatenatedMeetingWav, cleanupFiles } from './audio/audioUtils.js';
@@ -76,13 +76,21 @@ export async function finalizeMeetingRecording(
       followUp,
     });
 
-    // 1. Публікуємо наявний follow-up у канал
+    // 1. Публікуємо наявний follow-up у канал (із файлом транскрипту .txt, якщо він непорожній)
     const followUpEmbeds = buildFollowUpEmbeds(followUp, {
       startedAt: startedDate,
       durationSeconds,
       participantsCount: stopResult.participants.length,
     });
-    await channel.send({ embeds: followUpEmbeds });
+    const transcriptText = followUp.transcript?.trim() ?? '';
+    const files = transcriptText
+      ? [
+          new AttachmentBuilder(Buffer.from(transcriptText, 'utf8'), {
+            name: `transcript-${session.meetingId}.txt`,
+          }),
+        ]
+      : [];
+    await channel.send({ embeds: followUpEmbeds, files });
 
     // 2. Розсилаємо персональні DM (із fallback у канал при 50007)
     const dmSummary = await dispatchActionItemDms(client, followUp, guildName);

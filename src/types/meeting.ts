@@ -31,6 +31,7 @@ export interface FollowUpResult {
   decisions: string[];
   action_items: FollowUpActionItem[];
   open_questions: string[];
+  transcript?: string;
 }
 
 export interface StoredMeeting {

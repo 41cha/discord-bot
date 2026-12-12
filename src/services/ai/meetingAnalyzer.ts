@@ -24,6 +24,7 @@ const FollowUpResultSchema = z.object({
   decisions: z.array(z.string()),
   action_items: z.array(FollowUpActionItemSchema),
   open_questions: z.array(z.string()),
+  transcript: z.string().optional().default(''),
 });
 
 const meetingFollowUpSchema: ResponseSchema = {
@@ -85,8 +86,21 @@ const meetingFollowUpSchema: ResponseSchema = {
       items: { type: SchemaType.STRING },
       description: 'Питання, що залишились невирішеними.',
     },
+    transcript: {
+      type: SchemaType.STRING,
+      description:
+        'Повний хронологічний транскрипт зустрічі з іменами спікерів і таймкодами (формат "[MM:SS] Імʼя: репліка") на основі аудіо та Speaker Timeline Manifest.',
+    },
   },
-  required: ['meeting_title', 'language', 'summary', 'decisions', 'action_items', 'open_questions'],
+  required: [
+    'meeting_title',
+    'language',
+    'summary',
+    'decisions',
+    'action_items',
+    'open_questions',
+    'transcript',
+  ],
 };
 
 function sanitizeError(message: string): string {
@@ -126,6 +140,7 @@ function buildMeetingPrompt(manifest: string, meetingDate: Date): string {
     '- Відповідай суворо за JSON-схемою.',
     '- Для assignee_id використовуй ЛИШЕ точні userId зі списку учасників; якщо виконавець неясний — став null і assignee_name="не визначено".',
     '- Дедлайни перетворюй у YYYY-MM-DD від дати зустрічі або став "не визначено", якщо термін не озвучено.',
+    '- Поле "transcript": сформуй повний хронологічний транскрипт розмови з іменами спікерів із Speaker Timeline Manifest у форматі "[MM:SS] Імʼя: текст репліки" (кожна репліка з нового рядка).',
     '- Нічого не вигадуй, спирайся лише на почуте в аудіо та маніфест.',
     '',
     manifest,
