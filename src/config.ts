@@ -32,6 +32,7 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   NOTIFY_CHANNEL_ID: z.string().trim().optional().default(''),
   TRELLO_DONE_LIST_ID: z.string().trim().optional().default(''),
+  PORT: z.coerce.number().int().positive().optional(),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

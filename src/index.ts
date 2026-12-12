@@ -1,3 +1,4 @@
+import http from 'node:http';
 import { Client, Events, GatewayIntentBits, MessageFlags, Partials } from 'discord.js';
 import { config } from './config.js';
 import { CONFIG_MODAL_IDS, handleConfigModalSubmit } from './commands/config.js';
@@ -120,9 +121,21 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   emptyChannelTimers.set(guild.id, timer);
 });
 
+let healthServer: http.Server | undefined;
+if (config.PORT !== undefined) {
+  healthServer = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, service: 'kness-meeting-assistant' }));
+  });
+  healthServer.listen(config.PORT, '0.0.0.0', () => {
+    console.log(`[http] Healthcheck сервер запущено на порту ${config.PORT}`);
+  });
+}
+
 function setupGracefulShutdown(): void {
   const shutdown = (signal: string): void => {
     console.log(`[bot] Отримано ${signal}, завершую роботу...`);
+    healthServer?.close();
     client.destroy();
     process.exit(0);
   };
