@@ -6,8 +6,13 @@ import {
   EmbedBuilder,
   MessageFlags,
   type ButtonInteraction,
+  type Client,
 } from 'discord.js';
 import { config } from '../config.js';
+import {
+  buildCreatedCardDmFallbackEmbed,
+  dispatchCreatedCardDms,
+} from '../services/notifications/dmDispatcher.js';
 import { createCard, type CreatedTrelloCard } from '../trello/client.js';
 import { extractTasks, type Task } from './extractTasks.js';
 import { resolveAssignee, type ResolvedAssignee } from './team.js';
@@ -31,6 +36,11 @@ export interface RunAgentOptions {
   confirm?: {
     initiatorUserId: string;
     timeoutMs?: number;
+  };
+  dm?: {
+    client: Client;
+    guildName: string;
+    meetingTitle: string;
   };
 }
 
@@ -222,6 +232,44 @@ async function createTrelloCardsForDraft(
   return { createdCount, failedCount, items };
 }
 
+async function notifyAssigneesWithCardLinks(
+  items: readonly RunAgentItemResult[],
+  channel: AgentTargetChannel,
+  dmOptions?: RunAgentOptions['dm'],
+): Promise<void> {
+  if (!dmOptions || items.length === 0) {
+    return;
+  }
+
+  const dmItems = items
+    .filter((item) => Boolean(item.resolved.discordId))
+    .map((item) => ({
+      title: item.task.title,
+      due: item.task.due,
+      discordId: item.resolved.discordId,
+      cardUrl: item.card?.shortUrl,
+    }));
+
+  if (dmItems.length === 0) {
+    return;
+  }
+
+  const summary = await dispatchCreatedCardDms(
+    dmOptions.client,
+    dmItems,
+    dmOptions.meetingTitle,
+    dmOptions.guildName,
+  );
+
+  if (summary.fallbackUsers.length > 0) {
+    const fallbackEmbed = buildCreatedCardDmFallbackEmbed(
+      summary.fallbackUsers,
+      dmOptions.meetingTitle,
+    );
+    await channel.send({ embeds: [fallbackEmbed] });
+  }
+}
+
 export async function runAgent(
   followUpText: string,
   participants: string[],
@@ -238,6 +286,10 @@ export async function runAgent(
     const { createdCount, failedCount, items } = await createTrelloCardsForDraft(draftItems);
     const embed = buildTasksEmbed(items);
     await channel.send({ embeds: [embed] });
+    await notifyAssigneesWithCardLinks(items, channel, options?.dm).catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[agent] Помилка розсилки DM із посиланнями: ${msg}`);
+    });
 
     return {
       tasksCount: tasks.length,
@@ -305,6 +357,10 @@ export async function runAgent(
         const { items } = await createTrelloCardsForDraft(draftItems);
         const finalEmbed = buildTasksEmbed(items);
         await sentMessage.edit({ embeds: [finalEmbed], components: [] }).catch(() => undefined);
+        await notifyAssigneesWithCardLinks(items, channel, options.dm).catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.error(`[agent] Помилка розсилки DM із посиланнями: ${msg}`);
+        });
       }
     });
 

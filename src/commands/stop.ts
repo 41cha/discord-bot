@@ -65,7 +65,9 @@ export const stopCommand: SlashCommand = {
       .setColor(KNESS_COLORS.ENERGY_GREEN)
       .setTitle('✅ Зустріч успішно опрацьовано!')
       .setDescription(
-        `Follow-up опубліковано в каналі, персональних DM надіслано: ${result.dmSentCount}. Чернетку задач (${result.tasksCount}) надіслано нижче для підтвердження створення карток у Trello.`,
+        result.tasksCount > 0
+          ? `Follow-up опубліковано в каналі. Чернетку задач (${result.tasksCount}) надіслано нижче — після підтвердження картки створяться в Trello, а учасники отримають DM із посиланнями.`
+          : 'Follow-up опубліковано в каналі. Нових задач для Trello не знайдено.',
       )
       .setTimestamp();
 

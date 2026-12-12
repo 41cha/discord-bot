@@ -3,7 +3,6 @@ import { AttachmentBuilder, EmbedBuilder, type Client, type SendableChannels } f
 import { runAgent } from '../agent/runAgent.js';
 import { analyzeMeetingAudio, formatFollowUpText } from './ai/meetingAnalyzer.js';
 import { buildConcatenatedMeetingWav, cleanupFiles } from './audio/audioUtils.js';
-import { buildDmFallbackEmbed, dispatchActionItemDms } from './notifications/dmDispatcher.js';
 import {
   removeActiveSession,
   saveCompletedMeeting,
@@ -92,29 +91,25 @@ export async function finalizeMeetingRecording(
       : [];
     await channel.send({ embeds: followUpEmbeds, files });
 
-    // 2. Розсилаємо персональні DM (із fallback у канал при 50007)
-    const dmSummary = await dispatchActionItemDms(client, followUp, guildName);
-    if (dmSummary.fallbackUsers.length > 0) {
-      const fallbackEmbed = buildDmFallbackEmbed(
-        dmSummary.fallbackUsers,
-        followUp.meeting_title,
-      );
-      await channel.send({ embeds: [fallbackEmbed] });
-    }
-
-    // 3. Запускаємо агента задач із чернеткою й підтвердженням (кнопки Підтвердити / Скасувати)
+    // 2. Запускаємо агента задач із чернеткою й підтвердженням (кнопки Підтвердити / Скасувати),
+    // а після підтвердження та створення карток — надсилаємо учасникам DM із посиланнями (або fallback у канал)
     const followUpText = formatFollowUpText(followUp);
     const participantNames = stopResult.participants.map((p) => p.displayName);
     const agentResult = await runAgent(followUpText, participantNames, channel, {
       confirm: {
         initiatorUserId: session.startedByUserId,
       },
+      dm: {
+        client,
+        guildName,
+        meetingTitle: followUp.meeting_title,
+      },
     });
 
     return {
       hasSpeech: true,
       tasksCount: agentResult.tasksCount,
-      dmSentCount: dmSummary.sentCount,
+      dmSentCount: 0,
     };
   } finally {
     await cleanupFiles([...stopResult.rawPaths, wavPath], session.sessionDir);
