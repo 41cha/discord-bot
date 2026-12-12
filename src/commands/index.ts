@@ -8,7 +8,6 @@ import { mytasksCommand } from './mytasks.js';
 import { pingCommand } from './ping.js';
 import { recordCommand } from './record.js';
 import { stopCommand } from './stop.js';
-import { tasksFromFileCommand } from './tasksFromFile.js';
 import { trelloDigestCommand } from './trelloDigest.js';
 
 export interface SlashCommand {
@@ -24,7 +23,6 @@ export const commands: readonly SlashCommand[] = [
   joinCommand,
   recordCommand,
   stopCommand,
-  tasksFromFileCommand,
   mytasksCommand,
   trelloDigestCommand,
   configCommand,

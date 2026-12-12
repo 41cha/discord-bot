@@ -1,88 +1,77 @@
-# SESSION.md — Журнал розробки та запуску проєкту
+# SESSION.md — Повна пам’ять проєкту та сесії
 
-**Проєкт:** KNESS Meeting Assistant (Discord-бот для запису зустрічей, AI follow-up, транскриптів та створення задач у Trello)  
-**Стек:** Node.js 20+, TypeScript (`"strict": true`), `discord.js` v14, `@discordjs/voice`, `prism-media` / `opusscript`, `@google/generative-ai` (`gemini-3.5-flash-lite`), `zod`, `vitest`.
+**Проєкт:** KNESS Meeting Assistant (Discord-бот для запису зустрічей, AI follow-up, транскриптів, задач у Trello та щоденного контролю дедлайнів)  
+**Стек:** Node.js 20+, TypeScript (`"strict": true`), `discord.js` v14, `@discordjs/voice`, `prism-media` / `opusscript` / `libsodium-wrappers`, `@google/generative-ai` (`gemini-3.5-flash-lite`), `zod`, `vitest`.
 
 ---
 
-## Загальні правила роботи
+## 1. Правила роботи
 - Перед змінами читати наявний код і не ламати те, що вже працює.
-- Жодних токенів, ключів або секретів у коді, логах чи git (усе через `.env` і `team.json`, обидва в `.gitignore`).
+- Жодних токенів, ключів або секретів у коді, логах чи git (`.env` та `team.json` у `.gitignore`).
 - Валідація змінних середовища при старті через `zod` у `src/config.ts`.
 - Після змін перевіряти `npm.cmd run typecheck`, `npm.cmd run build`, `npm.cmd test`.
 
 ---
 
-## Підсумок пройдених етапів (Етапи 0–6, до цієї сесії)
-- **Етап 1:** ініціалізовано TypeScript-проєкт, `src/config.ts` (`zod`-валідація `.env`), `/ping`, `deploy-commands.ts`.
-- **Етап 2:** створено типізований клієнт Trello (`src/trello/client.ts`) та CLI-перевірку `npm.cmd run trello:check`.
-- **Етап 3:** реалізовано екстракцію задач через Gemini (`src/agent/extractTasks.ts`), тестові фікстури `fixtures/followup-1..3.txt` і скрипт `npm.cmd run agent:test`.
-- **Етап 4:** додано таблицю команди (`team.example.json`, `src/agent/team.ts`) із нормалізацією імен (`Макс`/`Max` → `Максим`) і юніт-тести.
-- **Етап 5:** реалізовано `runAgent` (`src/agent/runAgent.ts`) та тестову команду `/tasks-from-file`.
-- **Етап 6:** реалізовано голосовий пайплайн (`/join`, `/record`, `/stop`), даунсемплінг у 16kHz mono WAV, аналіз аудіо через Gemini (`src/services/ai/meetingAnalyzer.ts`), збереження в `data/meetings.json`, чернетку задач із кнопками «Підтвердити» / «Скасувати» (таймаут 10 хв, доступ лише для організатора).
+## 2. Поточні slash-команди (`src/commands/index.ts`)
+- `/ping` — перевірка затримки та працездатності бота.
+- `/join` — підключення бота до голосового каналу.
+- `/record` — старт запису зустрічі з публікацією статус-повідомлення в чат (захист від паралельних записів, автостоп по `MAX_MEETING_MINUTES` або коли всі вийшли з каналу).
+- `/stop` — зупинка запису, формування Follow-up Embed, прикріплення `transcript-<meetingId>.txt` зі спікерами, чернетка задач із кнопками «Підтвердити» / «Скасувати» (10 хв, лише організатор), створення карток у Trello та персональні DM із посиланнями (з fallback у канал при помилці `50007`).
+- `/mytasks` — перегляд відкритих карток поточного користувача зі списку `TRELLO_LIST_ID` (за `trelloMemberId` із `team.json`).
+- `/trello-digest` — ручний запуск перевірки дедлайнів і станів задач на дошці Trello прямо зараз.
+- `/config` *(лише для адміністраторів `Manage Server`)*:
+  - `/config setup` — покроковий майстер у DM (ставить 10 питань по черзі й одразу зберігає кожну відповідь у `config` та `.env`; підтримує `пропустити`, `-`, `стоп`).
+  - `/config view` — показує поточну конфігурацію з замаскованими ключами.
+  - `/config ai` / `/config trello` / `/config server` — модальні вікна для швидкої зміни окремих блоків.
+
+*(Тестову команду `/tasks-from-file` видалено за запитом).*
 
 ---
 
-## Що зроблено в цій сесії
+## 3. Ключові реалізовані механізми
 
-### 1. Етап 7 — Додатки для рівня «Профі» (окремими комітами)
-1. **Прикріплення `.txt` транскрипту з іменами спікерів** *(коміт `9559f60`)*:
-   - Поле `transcript` у `FollowUpResult` (`src/types/meeting.ts`), JSON-схемі Gemini та промпті (`src/services/ai/meetingAnalyzer.ts`).
-   - У `src/services/meetingPipeline.ts` непорожній транскрипт прикріплюється до follow-up як `transcript-<meetingId>.txt`.
-2. **Команда `/mytasks`** *(коміт `ae9e4b3`)*:
-   - Додано `getOpenListCards(listId)` у `src/trello/client.ts` та `findTeamMemberByDiscordId()` у `src/agent/team.ts`.
-   - Створено `src/commands/mytasks.ts` (зареєстровано в `src/commands/index.ts`) і тести `src/commands/mytasks.test.ts`.
-3. **Персональні DM із посиланнями на картки Trello + fallback у канал** *(коміт `e9f0d0b`)*:
-   - Додано `dispatchCreatedCardDms()` та `buildCreatedCardDmFallbackEmbed()` у `src/services/notifications/dmDispatcher.ts` (+ тести `dmDispatcher.test.ts`).
-   - Інтегровано в `src/agent/runAgent.ts` (після створення карток / натискання «Підтвердити»), `src/services/meetingPipeline.ts` та `src/commands/stop.ts`. При помилці `50007` (закриті DM) публікується fallback-Embed у текстовий канал.
+### Голос, Gemini AI та мапінг виконавців
+- **Аудіопайплайн (`src/services/audio/`):** окрема підписка на `receiver.speaking` по кожному `userId`, фільтрація фрагментів `< 0.5 с`, даунсемплінг у `16kHz mono WAV`, Speaker Timeline Manifest, обов’язкове видалення `.pcm`/`.wav` у блоці `finally` (`src/services/meetingPipeline.ts`).
+- **Gemini (`src/services/ai/meetingAnalyzer.ts`, `src/agent/extractTasks.ts`):** модель за замовчуванням `gemini-3.5-flash-lite`, Structured Output + Zod-валідація, таймаут `GEMINI_TIMEOUT_MS`, retry при `429`/`503`, File API для файлів `> 15 МБ` із `deleteFile` у `finally`, санітизація `GEMINI_API_KEY` у помилках.
+- **Промпт для виконавців:** призначає спікера при буквально першій особі («я зроблю»), зіставляє скорочені імена реальних учасників, але при згадці стороннього імені поза списком ставить `null` / `"не визначено"`.
+- **Автопошук ID (`src/agent/team.ts`, `src/agent/runAgent.ts`, `src/trello/client.ts`):** якщо в `team.json` немає `discordId` або `trelloMemberId`, бот автоматично шукає учасників через `guild.members.fetch()` і `getListBoardId()` + `getBoardMembers()` з транслітерацією та нечутливим до регістру пошуком (`findBestNameMatch()`).
 
-### 2. Етап 8 — Надійність і безпека *(коміт `6b65fa9`)*
-- Перевірено всі виклики Gemini і Trello на таймаути, обробку помилок та відсутність секретів у логах (`git grep`, `.gitignore` містить `.env` та `team.json`).
-- Додано таймаут і `sanitizeError` для `fileManager.uploadFile()` у `src/services/ai/meetingAnalyzer.ts`.
-- Підтверджено очищення тимчасових `.pcm` / `.wav` файлів у блоці `finally` (`src/services/meetingPipeline.ts`) та статус-повідомлення про старт запису в `/record`.
+### Щоденний трекер дедлайнів Trello (`src/services/trello/trelloWatcher.ts`)
+- `startDailyTrelloScheduler()` запускається при `ClientReady` і перевіряє дошку **щодня о 09:00** (також доступний вручну через `/trello-digest`).
+- **За 1 день до дедлайну** (якщо задача досі в `TRELLO_LIST_ID` «Треба зробити» і не розпочата) — нагадування **лише користувачу в DM** із посиланням.
+- **Якщо задача прострочена** — пінг **в DM людині + у загальний чат** (`NOTIFY_CHANNEL_ID` або останній канал зустрічі) зі згадкою `<@discordId>`.
+- **Коли задача виконана** (перейшла у «Готово» / `TRELLO_DONE_LIST_ID` або `dueComplete: true`) — одноразове сповіщення в загальний чат (стан зберігається у `data/trello-watch.json`).
 
-### 3. Живий запуск, налагодження та автопідтягування ID
-- **Оновлення моделі Gemini:** після `404 Not Found` для `gemini-2.5-flash` оновлено модель за замовчуванням на `gemini-3.5-flash-lite` у `src/config.ts` і `.env.example`.
-- **Автопошук `discordId` і `trelloMemberId` за іменем:**
-  - Додано `getListBoardId()` у `src/trello/client.ts`.
-  - Винесено спільний хелпер `findBestNameMatch()` у `src/agent/team.ts`.
-  - Оновлено `src/agent/runAgent.ts`, `src/commands/tasksFromFile.ts`, `src/services/meetingPipeline.ts`, `src/commands/stop.ts`, `src/commands/record.ts`, `src/index.ts`: якщо в `team.json` немає `discordId` чи `trelloMemberId`, бот автоматично шукає учасника на сервері через `guild.members.fetch()` і на дошці Trello через `getBoardMembers()`.
-  - Додано юніт-тест автопідтягування ID у `src/agent/runAgent.test.ts`.
-- **Налагодження `.env` та запуск:**
-  - Виправлено `GUILD_ID`, `GEMINI_MODEL=gemini-3.5-flash-lite` та `TRELLO_LIST_ID` (підставлено 24-символьний ID списку замість назви списку).
-  - Перевірено вживу: `agent:test` (усі 3 фікстури), `trello:check`, `deploy-commands` (6 slash-команд), `npm.cmd run dev`, `/ping` та `/tasks-from-file` (картки успішно створено в Trello).
+### Деплой на Render і надійність (`src/index.ts`, `src/services/audio/voiceManager.ts`)
+- **Render Web Service (без БД / без MongoDB):** при наявності `PORT` піднімається HTTP healthcheck-сервер (`0.0.0.0:$PORT`, `200 OK`).
+  - **Build Command:** `npm install && npm run build`
+  - **Start Command:** `npm run start`
+  - **Environment Variables:** обов’язкові змінні (`DISCORD_TOKEN`, `CLIENT_ID`, `GUILD_ID`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `TRELLO_KEY`, `TRELLO_TOKEN`, `TRELLO_LIST_ID`) + опційні (`NOTIFY_CHANNEL_ID`, `TRELLO_DONE_LIST_ID`).
+  - *Примітка:* на Render зміни через `/config` діють одразу в пам’яті, але після рестарту контейнера відновлюються значення з Render Environment Variables.
+- **Глобальний захист від падінь:**
+  - `process.on('unhandledRejection')` та `process.on('uncaughtException')` у `src/index.ts`.
+  - `client.on(Events.Error)`, `healthServer.on('error')`, безпечні `.catch(() => undefined)` при відповіді на прострочені інтеракції.
+  - `connection.on('error')` і `connection.destroy()` при таймауті `Ready` у `src/services/audio/voiceManager.ts`.
 
 ---
 
-## Стан тестів і збірки
+## 4. Стан перевірок
 - `npm.cmd run typecheck` (`tsc --noEmit`) — **пройдено (код 0)**.
 - `npm.cmd run build` (`tsc`) — **пройдено (код 0)**.
-- `npm.cmd test` (`vitest run`) — **4/4 файли, 15/15 тестів пройдено**:
+- `npm.cmd test` (`vitest run`) — **6/6 файлів, 22/22 тести пройдено**:
   - `src/agent/team.test.ts` (6)
-  - `src/commands/mytasks.test.ts` (2)
+  - `src/config.test.ts` (4)
   - `src/services/notifications/dmDispatcher.test.ts` (2)
+  - `src/commands/mytasks.test.ts` (2)
+  - `src/services/trello/trelloWatcher.test.ts` (3)
   - `src/agent/runAgent.test.ts` (5)
 
 ---
 
-## Незакомічені локальні зміни (після `6b65fa9`)
-Зміни щодо `gemini-3.5-flash-lite` та автопошуку `discordId` / `trelloMemberId`:
-- `.env.example`
-- `src/config.ts`
-- `src/trello/client.ts`
-- `src/agent/team.ts`
-- `src/agent/runAgent.ts`
-- `src/agent/runAgent.test.ts`
-- `src/commands/tasksFromFile.ts`
-- `src/commands/record.ts`
-- `src/commands/stop.ts`
-- `src/services/meetingPipeline.ts`
-- `src/index.ts`
-
----
-
-## Чекліст для демо-відео (2–3 хв)
-1. Показати порожній список у Trello, запущеного бота (`npm.cmd run dev`) та `/ping`.
-2. Зайти у голосовий канал → `/join` → `/record` (червоний статус запису) → проговорити 2–3 задачі з іменами і дедлайнами → `/stop`.
-3. Показати Follow-up Embed, прикріплений `transcript-*.txt` і чернетку задач із кнопками.
-4. Показати, що сторонній учасник не може натиснути кнопки; натиснути **«Підтвердити»**, показати створені картки в Trello, DM із посиланнями (або fallback) і `/mytasks`.
+## 5. Незакомічені локальні зміни (на момент збереження)
+- `M src/commands/index.ts` — прибрано `tasksFromFileCommand`.
+- `D src/commands/tasksFromFile.ts` — видалено тестову команду `/tasks-from-file`.
+- `M src/index.ts` — глобальні обробники помилок (`unhandledRejection`, `uncaughtException`, `Events.Error`, `healthServer.on('error')`, безпечні reply/followUp).
+- `M src/services/audio/voiceManager.ts` — обробник `connection.on('error')` і cleanup при таймауті `Ready`.
+- `M SESSION.md` — оновлена пам’ять сесії.

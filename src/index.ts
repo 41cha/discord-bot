@@ -38,9 +38,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
         console.error(`[bot] Помилка обробки модалки конфігурації: ${message}`);
         const replyContent = 'Не вдалося оновити конфігурацію.';
         if (interaction.replied || interaction.deferred) {
-          await interaction.followUp({ content: replyContent, flags: MessageFlags.Ephemeral });
+          await interaction
+            .followUp({ content: replyContent, flags: MessageFlags.Ephemeral })
+            .catch(() => undefined);
         } else {
-          await interaction.reply({ content: replyContent, flags: MessageFlags.Ephemeral });
+          await interaction
+            .reply({ content: replyContent, flags: MessageFlags.Ephemeral })
+            .catch(() => undefined);
         }
       }
     }
@@ -65,9 +69,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
     const replyContent = 'Сталася помилка під час виконання команди.';
     if (interaction.replied || interaction.deferred) {
-      await interaction.followUp({ content: replyContent, flags: MessageFlags.Ephemeral });
+      await interaction
+        .followUp({ content: replyContent, flags: MessageFlags.Ephemeral })
+        .catch(() => undefined);
     } else {
-      await interaction.reply({ content: replyContent, flags: MessageFlags.Ephemeral });
+      await interaction
+        .reply({ content: replyContent, flags: MessageFlags.Ephemeral })
+        .catch(() => undefined);
     }
   }
 });
@@ -127,10 +135,30 @@ if (config.PORT !== undefined) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true, service: 'kness-meeting-assistant' }));
   });
+  healthServer.on('error', (error: Error) => {
+    console.error(`[http] Помилка HTTP-сервера: ${error.message}`);
+  });
   healthServer.listen(config.PORT, '0.0.0.0', () => {
     console.log(`[http] Healthcheck сервер запущено на порту ${config.PORT}`);
   });
 }
+
+client.on(Events.Error, (error: Error) => {
+  console.error(`[bot] Помилка Discord-клієнта: ${error.message}`);
+});
+
+function setupGlobalErrorHandlers(): void {
+  process.on('unhandledRejection', (reason: unknown) => {
+    const message = reason instanceof Error ? reason.message : String(reason);
+    console.error(`[process] Необроблений проміс (unhandledRejection): ${message}`);
+  });
+
+  process.on('uncaughtException', (error: Error) => {
+    console.error(`[process] Необроблений виняток (uncaughtException): ${error.message}`);
+  });
+}
+
+setupGlobalErrorHandlers();
 
 function setupGracefulShutdown(): void {
   const shutdown = (signal: string): void => {

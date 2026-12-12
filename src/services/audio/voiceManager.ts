@@ -38,6 +38,10 @@ export async function joinVoice(
     selfMute: true,
   });
 
+  connection.on('error', (error: Error) => {
+    console.warn(`[voice] Помилка VoiceConnection (${voiceChannel.guild.id}): ${error.message}`);
+  });
+
   connection.on(VoiceConnectionStatus.Disconnected, async () => {
     try {
       await Promise.race([
@@ -54,7 +58,14 @@ export async function joinVoice(
     }
   });
 
-  await entersState(connection, VoiceConnectionStatus.Ready, READY_TIMEOUT_MS);
+  try {
+    await entersState(connection, VoiceConnectionStatus.Ready, READY_TIMEOUT_MS);
+  } catch (error: unknown) {
+    if (connection.state.status !== VoiceConnectionStatus.Destroyed) {
+      connection.destroy();
+    }
+    throw error;
+  }
   return connection;
 }
 
