@@ -1,12 +1,20 @@
 import http from 'node:http';
-import { Client, Events, GatewayIntentBits, MessageFlags, Partials } from 'discord.js';
+import {
+  Client,
+  Events,
+  GatewayIntentBits,
+  MessageFlags,
+  Partials,
+  PermissionsBitField,
+} from 'discord.js';
 import { config } from './config.js';
 import { CONFIG_MODAL_IDS, handleConfigModalSubmit } from './commands/config.js';
-import { commandsByName } from './commands/index.js';
+import { commands, commandsByName } from './commands/index.js';
 import { leaveVoice } from './services/audio/voiceManager.js';
 import { finalizeMeetingRecording } from './services/meetingPipeline.js';
 import { getActiveSession } from './services/storage/sessionStore.js';
 import { startDailyTrelloScheduler } from './services/trello/trelloWatcher.js';
+import { buildWelcomeEmbed } from './utils/discordFormatter.js';
 
 const EMPTY_CHANNEL_STOP_DELAY_MS = 30_000;
 const emptyChannelTimers = new Map<string, NodeJS.Timeout>();
@@ -26,6 +34,42 @@ client.once(Events.ClientReady, (readyClient) => {
     `[bot] Залогінено як ${readyClient.user.tag} (модель: ${config.GEMINI_MODEL}, мова: ${config.DEFAULT_LANGUAGE})`,
   );
   startDailyTrelloScheduler(readyClient);
+});
+
+client.on(Events.GuildCreate, async (guild) => {
+  const me = guild.members.me;
+  const requiredPermissions = [
+    PermissionsBitField.Flags.ViewChannel,
+    PermissionsBitField.Flags.SendMessages,
+    PermissionsBitField.Flags.EmbedLinks,
+  ];
+
+  const canSendInChannel = (channel: { isSendable: () => boolean; permissionsFor: (member: NonNullable<typeof me>) => Readonly<PermissionsBitField> | null } | null): boolean => {
+    if (!channel || !channel.isSendable()) {
+      return false;
+    }
+    if (!me) {
+      return true;
+    }
+    return channel.permissionsFor(me)?.has(requiredPermissions) ?? false;
+  };
+
+  const targetChannel = canSendInChannel(guild.systemChannel)
+    ? guild.systemChannel
+    : guild.channels.cache.find(
+        (channel) => !channel.isDMBased() && channel.isTextBased() && canSendInChannel(channel),
+      );
+
+  if (!targetChannel || !targetChannel.isSendable()) {
+    console.warn(`[bot] Не знайдено доступного каналу для привітання на сервері ${guild.name}`);
+    return;
+  }
+
+  const embed = buildWelcomeEmbed(commands.map((cmd) => cmd.data.toJSON()));
+  await targetChannel.send({ embeds: [embed] }).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[bot] Не вдалося надіслати вітальне повідомлення на ${guild.name}: ${message}`);
+  });
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {

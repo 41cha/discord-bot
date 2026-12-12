@@ -1,4 +1,5 @@
 import { EmbedBuilder } from 'discord.js';
+import type { RESTPostAPIChatInputApplicationCommandsJSONBody } from 'discord.js';
 import type { FollowUpActionItem, FollowUpResult } from '../types/meeting.js';
 
 export const KNESS_COLORS = {
@@ -140,4 +141,34 @@ export function buildDmFallbackEmbed(
       ),
     )
     .setTimestamp();
+}
+
+export function buildWelcomeEmbed(
+  commandDefinitions: readonly RESTPostAPIChatInputApplicationCommandsJSONBody[],
+): EmbedBuilder {
+  const commandLines = commandDefinitions.map(
+    (cmd) => `\`/${cmd.name}\` — ${cmd.description}`,
+  );
+  const chunks = chunkLines(commandLines, MAX_FIELD_VALUE);
+
+  const embed = new EmbedBuilder()
+    .setColor(KNESS_COLORS.ENERGY_GREEN)
+    .setTitle(truncate('👋 Вітаю! Я — KNESS Meeting Assistant', MAX_TITLE))
+    .setDescription(
+      truncate(
+        'Я допомагаю автоматизувати робочі зустрічі в голосових каналах: записую аудіо, формую структуроване резюме (follow-up) та виділяю задачі для команди за допомогою Gemini AI.',
+        MAX_DESCRIPTION,
+      ),
+    )
+    .setFooter({ text: 'Порада: зайдіть у голосовий канал і використайте /join або /record' })
+    .setTimestamp();
+
+  chunks.forEach((chunk, index) => {
+    embed.addFields({
+      name: index === 0 ? '📋 Доступні команди' : '📋 Доступні команди (продовження)',
+      value: chunk,
+    });
+  });
+
+  return embed;
 }
