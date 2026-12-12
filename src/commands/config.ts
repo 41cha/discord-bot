@@ -1,5 +1,6 @@
 import {
   ActionRowBuilder,
+  DiscordAPIError,
   EmbedBuilder,
   MessageFlags,
   ModalBuilder,
@@ -15,6 +16,7 @@ import {
   maskSecret,
   updateRuntimeConfig,
   type ConfigUpdateInput,
+  type MutableConfigKey,
 } from '../config.js';
 import { KNESS_COLORS } from '../utils/discordFormatter.js';
 import type { SlashCommand } from './index.js';
@@ -125,11 +127,127 @@ function buildServerModal(): ModalBuilder {
     );
 }
 
+interface ConfigWizardStep {
+  key: MutableConfigKey;
+  label: string;
+  isSecret?: boolean;
+  isOptional?: boolean;
+}
+
+const CONFIG_WIZARD_STEPS: readonly ConfigWizardStep[] = [
+  { key: 'CLIENT_ID', label: 'ID застосунку Discord (CLIENT_ID)' },
+  { key: 'GUILD_ID', label: 'ID сервера Discord (GUILD_ID)' },
+  { key: 'NOTIFY_CHANNEL_ID', label: 'ID каналу для сповіщень (NOTIFY_CHANNEL_ID)', isOptional: true },
+  { key: 'GEMINI_API_KEY', label: 'API ключ Gemini (GEMINI_API_KEY)', isSecret: true },
+  { key: 'GEMINI_MODEL', label: 'Модель Gemini (GEMINI_MODEL)' },
+  { key: 'TRELLO_KEY', label: 'Ключ Trello API (TRELLO_KEY)', isSecret: true },
+  { key: 'TRELLO_TOKEN', label: 'Токен Trello API (TRELLO_TOKEN)', isSecret: true },
+  { key: 'TRELLO_LIST_ID', label: 'ID списку задач Trello (TRELLO_LIST_ID)' },
+  { key: 'TRELLO_DONE_LIST_ID', label: 'ID списку «Готово» Trello (TRELLO_DONE_LIST_ID)', isOptional: true },
+  { key: 'DISCORD_TOKEN', label: 'Токен Discord бота (DISCORD_TOKEN)', isSecret: true },
+];
+
+const WIZARD_STEP_TIMEOUT_MS = 120_000;
+
+async function runConfigWizardInDm(interaction: ChatInputCommandInteraction): Promise<void> {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  let dmChannel;
+  try {
+    dmChannel = await interaction.user.createDM();
+    await dmChannel.send(
+      '⚙️ **Покрокове налаштування бота**\nЯ буду по черзі питати параметри та одразу зберігати кожен після твоєї відповіді.\nНапиши `пропустити` (або `skip`), щоб залишити поточне значення, або `стоп` для виходу.',
+    );
+  } catch (error: unknown) {
+    if (error instanceof DiscordAPIError && error.code === 50007) {
+      await interaction.editReply(
+        'Не вдалося відкрити DM (особисті повідомлення закриті). Увімкни DM від учасників сервера або скористайся `/config ai`, `/config trello`, `/config server`.',
+      );
+      return;
+    }
+    throw error;
+  }
+
+  await interaction.editReply(
+    '📩 Надіслав покрокове налаштування в особисті повідомлення (DM)!',
+  );
+
+  const updatedAll: MutableConfigKey[] = [];
+  let needsRestart = false;
+
+  for (let i = 0; i < CONFIG_WIZARD_STEPS.length; i += 1) {
+    const step = CONFIG_WIZARD_STEPS[i];
+    if (!step) {
+      continue;
+    }
+
+    const currentRaw = config[step.key];
+    const currentDisplay = step.isSecret
+      ? maskSecret(currentRaw)
+      : currentRaw || '(не задано)';
+
+    const clearHint = step.isOptional ? ' або `-` (очистити)' : '';
+    await dmChannel.send(
+      `**Крок ${i + 1}/${CONFIG_WIZARD_STEPS.length} — ${step.label}**\nПоточне значення: \`${currentDisplay}\`\nВведи нове значення, \`пропустити\`${clearHint} або \`стоп\`:`,
+    );
+
+    let replyContent: string;
+    try {
+      const collected = await dmChannel.awaitMessages({
+        filter: (m) => m.author.id === interaction.user.id,
+        max: 1,
+        time: WIZARD_STEP_TIMEOUT_MS,
+        errors: ['time'],
+      });
+      replyContent = collected.first()?.content.trim() ?? '';
+    } catch {
+      await dmChannel.send('⏰ Час очікування відповіді (2 хв) вичерпано. Майстер налаштування завершено.');
+      break;
+    }
+
+    const lower = replyContent.toLowerCase();
+    if (lower === 'стоп' || lower === 'stop' || lower === 'скасувати' || lower === 'cancel') {
+      await dmChannel.send('⏹️ Покрокове налаштування зупинено.');
+      break;
+    }
+
+    if (!replyContent || lower === 'пропустити' || lower === 'skip') {
+      continue;
+    }
+
+    const nextValue = step.isOptional && replyContent === '-' ? '' : replyContent;
+    const result = await updateRuntimeConfig({ [step.key]: nextValue });
+    if (result.updatedKeys.length > 0) {
+      updatedAll.push(...result.updatedKeys);
+      if (result.requiresRestart) {
+        needsRestart = true;
+      }
+      await dmChannel.send(`✅ Збережено \`${step.key}\`!`);
+    }
+  }
+
+  if (updatedAll.length === 0) {
+    await dmChannel.send('ℹ️ Налаштування завершено без змін.');
+    return;
+  }
+
+  const restartText = needsRestart
+    ? '\n⚠️ Змінено `DISCORD_TOKEN` або `CLIENT_ID` — перезапусти бота, щоб вони застосувалися.'
+    : '\n🚀 Усі зміни вже активні та збережені у `.env`.';
+
+  await dmChannel.send(
+    `🎉 **Готово!** Оновлено: ${updatedAll.map((k) => `\`${k}\``).join(', ')}.${restartText}`,
+  );
+}
+
 export const configCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName('config')
     .setDescription('Переглянути або змінити API-ключі та налаштування бота (для адміністраторів)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((sub) =>
+      sub.setName('setup').setDescription('Запустити серію питань у DM і по черзі зберегти налаштування'),
+    )
     .addSubcommand((sub) =>
       sub.setName('view').setDescription('Показати поточну конфігурацію (ключі замасковані)'),
     )
@@ -153,6 +271,11 @@ export const configCommand: SlashCommand = {
     }
 
     const subcommand = interaction.options.getSubcommand();
+
+    if (subcommand === 'setup') {
+      await runConfigWizardInDm(interaction);
+      return;
+    }
 
     if (subcommand === 'view') {
       const embed = new EmbedBuilder()
